@@ -1,7 +1,8 @@
-"""Cohere Transcribe 2 Nano through mlx-audio: the one module that knows the model.
+"""Cohere Transcribe 2 Nano through mlx-audio. With decoding.py, its copy of the model's decoding loop, the only modules
+that know the model.
 
 tidy_parrot_helper.py wires it to the protocol and the vocabulary. Importing this changes nothing, so tests can drive
-transcribe() with a fake model.
+transcribe() with a fake decoder.
 """
 from pathlib import Path
 
@@ -10,6 +11,7 @@ import numpy as np
 from mlx_audio.stt import load as load_model
 from mlx_audio.stt.utils import load_audio
 
+import decoding
 from wire_protocol import SAMPLE_RATE
 
 # Always English. Naming the language matters most on short clips, where letting Nano detect it can write a word or two
@@ -25,14 +27,14 @@ def load(model_dir: Path):
     return load_model(model_dir)
 
 
-def transcribe(model, samples: np.ndarray, clean_mode: bool) -> str:
+def transcribe(model, samples: np.ndarray, clean_mode: bool, rows: decoding.BoostRows | None = None) -> str:
     if samples.size < MIN_SAMPLES:
         return ""
     try:
-        result = model.generate(samples, language=LANGUAGE, transcript_mode="clean" if clean_mode else "verbatim")
-        # Not result.text: that joins every 35 s chunk with a space, empty ones too, so a dictation that ends in silence
-        # would paste a stray space.
-        return " ".join(segment["text"] for segment in result.segments if segment["text"])
+        texts = decoding.transcribe(model, samples, LANGUAGE, "clean" if clean_mode else "verbatim", rows)
+        # Joined here, not as generate() joins them: it puts a space between empty chunks too, so a dictation that ends
+        # in silence would paste a stray space.
+        return " ".join(text for text in texts if text)
     finally:
         # MLX keeps freed GPU buffers cached up to roughly the GPU working set, and each clip length needs new sizes,
         # so the idle helper grew by GBs over a session. Clearing per clip measured no slower.

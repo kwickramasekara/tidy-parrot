@@ -1,6 +1,7 @@
 # Transcribe 2 support isn't on PyPI yet (it landed in Blaizzy/mlx-audio#1281), so mlx-audio installs from this commit.
-# speech.py relies on its load() and Model.generate(); recheck both on any bump, and bump MODEL_REVISION in
-# scripts/setup.sh with it.
+# speech.py relies on its load(), and decoding.py copies cohere_asr_v2's Model.generate() loop and calls the model's
+# _frontend, _tokenizer, prompt_tokens, encode, decode and make_cache. On any bump, run make integration (it checks the
+# copy against generate()), and bump MODEL_REVISION in scripts/setup.sh with it.
 mlx-audio @ git+https://github.com/Blaizzy/mlx-audio@c69a7fcefa35b98f1fe891edddfc124e02afeb91
 mlx==0.32.5
 mlx-metal==0.32.5
@@ -8,5 +9,5 @@ huggingface_hub==2.4.0
 numpy==2.5.4
 # Reloads the vocabulary file on save, with FSEvents rather than polling.
 watchfiles==1.3.0
-# Only for boost_table.py and its test: the table relies on its booster's state layout. The boost itself is off here.
+# The vocabulary boost: boost_table.py relies on its booster's state layout, and its test on the stock tabulate().
 parakeet-mlx==0.7.0

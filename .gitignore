@@ -1,6 +1,8 @@
 # Python helper: local venv and the ~570 MB model from make setup
 helper/.venv/
 helper/model/
+# Clips and results from make eval, rendered with say
+helper/eval/clips/
 __pycache__/
 
 # Build outputs

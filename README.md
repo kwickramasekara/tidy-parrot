@@ -78,31 +78,43 @@ To use a different certificate, such as an Apple Development one, run `make run 
 
 Choose **Edit Vocabulary** in the menu to open `~/Library/Application Support/TidyParrot/vocabulary.txt`. It holds
 one term per line, spelled and capitalised the way you want it typed. Lines starting with `#` are ignored. It starts
-with about 75 front-end terms (frameworks, build tools, React hooks, services). Save it and the change applies
-within a few seconds, with no restart.
+with no terms, only a comment that explains it. Save it and the change applies within a few seconds, with no restart.
 
 The list is used in two ways:
 
-- **Boost:** off with this model. On `main`, the decoder is nudged towards your terms when what it hears is close.
-  That boost was built for Fluid Speech Pro's decoder, and Nano doesn't have one yet.
+- **Boost:** while the model writes a sentence, it is nudged towards your terms when what it hears is close, so
+  "post hog" comes out as "PostHog". Every term gets the same weight, `BOOST_WEIGHT` in `helper/decoding.py`.
 - **Respelling:** after decoding, words that spell a term once spaces, case and punctuation are ignored are joined
   and recased: "data dog" → "Datadog", "next JS" → "Next.js", "use effect" → "useEffect". Terms that are
   also everyday words ("React", "Fallow", "Cypress") are skipped here, so "we need to react quickly" stays as said.
 
 You don't list misspellings. What the list can't fix is a term that sounds like other words, such as "Qwik" and
-"quick", or "CORS" and "course".
+"quick", or "CORS" and "course". A term that is also an everyday word can take that word over: with "Expo" in the
+list, "my expo badge" becomes "My Expo badge". Leave such terms out unless you need them.
 
 If a save can't be used (a line with no letters or digits, or a file that isn't UTF-8), the menu bar shows ⚠️ with
 the line number, and the previous list stays in effect until you fix it or the helper restarts (after 30 minutes
 idle, **Restart Helper**, or a relaunch), which leaves no terms. Empty the file, or delete it, to turn the
-vocabulary off. To get the default list back, quit, delete the `TidyParrot` folder, and relaunch.
+vocabulary off.
 Option-click the icon to see how many terms are loaded and when. The ⚠️ and these details update with your next
 dictation, not the moment you save: the helper reports them alongside each transcript.
 
-Measured with Fluid Speech Pro, synthetic voices and an earlier 154-term list, on held-out sentences: exactly right
-terms went from 43% to 66% with respelling alone, and to 76% with the boost as well, with no false hits on 30 trap
-sentences. Expect lower numbers with a real voice and mic. Nano hasn't been measured. The 75-term default list builds
-in about 30 ms after the model loads, including after an idle unload.
+How often a term comes out exactly right, on 60 held-out sentences read by three macOS voices that tuning never heard,
+with a 154-term front-end list. 15 of them are traps built around everyday words such as "fallow" and "lighthouse".
+A false hit is a term that the speaker didn't say.
+
+| Model | Respelling only | Boost and respelling | False hits |
+|---|---|---|---|
+| Fluid Speech Pro (`main`) | 65% | 76% | 0 |
+| Cohere Transcribe 2 Nano (this branch) | 72% | 81% | 0 |
+
+Three more voices read the same sentences for a last check after tuning (`make eval SPLIT=fresh`). They are harder:
+Nano got 59% right with respelling only and 68% with the boost, and the boost added no false hit.
+
+The boost adds about 2 ms to a 5 s dictation. Its table builds on a background thread after the model loads, and again
+after each save and each idle unload: about 0.6 s and 30 MB for 75 terms, and 1.5 s and 57 MB for 154. Dictation works
+without the vocabulary until the table is ready. Expect lower numbers with a real voice and mic. `make eval` runs this
+test again; `helper/eval/vocabulary_eval.py` explains the splits.
 
 ## How it works
 
@@ -125,9 +137,10 @@ fn tap  ─► resample to 16 kHz mono ─► helper over stdin ─► text over
 - `helper/`: `tidy_parrot_helper.py` loads the model once and warms it up, then answers one clip at a time over the
   protocol in `wire_protocol.py`. If the app quits or crashes, the helper's stdin closes and it exits. The app also
   stops it after 30 minutes idle and starts it again on the next tap; the clip from that tap waits until the model is
-  ready. `speech.py` is the only code that knows the model: it loads Nano with `mlx-audio` and transcribes each clip
-  in English, in clean or verbatim mode. `vocabulary.py` reads and watches the vocabulary file, and `snap.py` respells
-  the result. `boost_table.py` stays for the vocabulary boost, which is off with this model.
+  ready. `speech.py` loads Nano with `mlx-audio` and transcribes each clip in English, in clean or verbatim mode.
+  `decoding.py` is Nano's decoding loop, copied from `mlx-audio` so the vocabulary boost can add to each step's
+  scores. `vocabulary.py` reads and watches the vocabulary file and builds the boost table (`boost_table.py`) on its
+  own thread. `snap.py` respells the result.
 
 See [AGENTS.md](AGENTS.md) for the full architecture, conventions and where to add features.
 
@@ -168,10 +181,11 @@ helper/.venv/bin/python helper/tidy_parrot_helper.py --file some.wav [--verbatim
 - Only runs of three or more spoken digits become one number. "Two three weeks" and "twenty five" stay as the model
   wrote them, and counting aloud ("one two three four") becomes "1234".
 - Paste uses key code 9 (V on QWERTY). Other keyboard layouts may need a different code.
-- Recordings stop at 5 minutes. `mlx-audio` splits a clip longer than 35 s at its quietest moment near each 35 s
-  mark and transcribes the parts one after another.
-- `mlx-audio` installs from a GitHub commit, because Transcribe 2 support isn't on PyPI yet. `parakeet-mlx` stays
-  pinned only for `boost_table.py`, which relies on its booster's internal state.
+- Recordings stop at 5 minutes. A clip longer than 35 s is split at its quietest moment near each 35 s mark, as
+  `mlx-audio` splits it, and the parts are transcribed one after another.
+- `mlx-audio` installs from a GitHub commit, because Transcribe 2 support isn't on PyPI yet. `helper/decoding.py`
+  copies its decoding loop, so `make integration` checks the copy against `mlx-audio` after any bump. `parakeet-mlx`
+  is pinned for the vocabulary boost, which relies on its booster's internal state.
 - The vocabulary is tested with about 150 terms. Much longer lists build more slowly and haven't been measured.
 
 ## Credits

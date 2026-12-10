@@ -16,10 +16,11 @@ Run everything through `make`; `make help` lists every target.
 | `make setup` | One time: creates the helper venv and downloads the pinned model (~570 MB) |
 | `make build` / `make run` | Builds `build/TidyParrot.app` / also quits the running copy and opens the new one. Add `VERBATIM=1` to keep fillers |
 | `make icon` | Regenerates the committed `app/Resources/AppIcon.icns` from `AppIcon.png`. Run it after changing the artwork |
-| `make test` | Swift unit tests plus Python tests (protocol, vocabulary, boost table, speech). Fast, and needs no model |
+| `make test` | Swift unit tests plus Python tests (protocol, vocabulary, boost table, speech). Fast, and loads no model |
 | `make lint` / `make format` | swift-format with `.swift-format`. Lint is `--strict` |
-| `make integration WAV=clip.wav` | Swift engine against the real helper and model, and `speech.py` against the model on clips made with `say` |
+| `make integration WAV=clip.wav` | Swift engine against the real helper and model, and `speech.py` against the model on clips made with `say`, including the copied decoding loop against `mlx-audio`'s own |
 | `make smoke WAV=clip.wav` | Python helper alone, over its stdin protocol |
+| `make eval` | Vocabulary accuracy on synthetic dictation, held-out split. Slow; needs the model. `make eval SPLIT=dev WEIGHTS=0,4,6,8` tunes |
 
 Before you finish a change, run `make lint test`. If you touched the helper, the protocol or the engine, also run
 `make integration`. You can make a test clip with
@@ -74,17 +75,24 @@ GlobalHotkeyMonitor ─press/toggle/cancel──► DictationController ─► M
     `--vocabulary` and opens it from the menu; it never parses the file.
 - **`helper/`**:
   - `tidy_parrot_helper.py` loads the model once and serves clips.
-  - `speech.py` is the only module that knows the model: Cohere Transcribe 2 Nano, loaded from `helper/model` with
-    `mlx-audio`. Every clip is transcribed in English (`LANGUAGE`), with `transcript_mode` "clean", or "verbatim"
-    under `--verbatim`. Clips under 0.5 s come back empty, because Nano writes "Thank you." on short near-silence.
-    Importing it has no side effects, so `test_speech.py` drives it with a fake model.
+  - `speech.py` and `decoding.py` are the only modules that know the model. `speech.py` loads Cohere Transcribe 2
+    Nano from `helper/model` with `mlx-audio`. Every clip is transcribed in English (`LANGUAGE`), with
+    `transcript_mode` "clean", or "verbatim" under `--verbatim`. Clips under 0.5 s come back empty, because Nano
+    writes "Thank you." on short near-silence. Importing it has no side effects, so `test_speech.py` drives it with a
+    fake decoder.
+  - `decoding.py` is `mlx-audio`'s `Model.generate` loop, copied so the vocabulary boost can add to each step's
+    scores: `log_softmax(logits) + row(state)`, then the booster state advances with the chosen token.
+    `token_texts` says what each token types: special tokens type nothing, so they never take a bonus.
+    `BOOST_WEIGHT` is here.
   - `wire_protocol.py` holds the framing and serve loop, with no MLX, so it's testable.
   - Vocabulary: `vocabulary.py` parses the file, seeds it from `default_vocabulary.txt` on first launch (when its
     folder doesn't exist yet), watches the folder with `watchfiles`, and swaps in each new build atomically. It has no
-    MLX; the build is injected, and on this branch it is `snap.build`. `snap.py` respells terms after decoding. The
-    dictionary is read only here, which is why respelling isn't a Swift pipeline step. The boost is off: it was built
-    for Parakeet's TDT decoder, and `main` still has it. `boost_table.py` and its test stay for a boost on Nano's
-    decoder.
+    MLX; the build is injected: `tidy_parrot_helper.build` makes the boost table and the snap table. The default file
+    has no terms, only a comment. `boost_table.py` precomputes the boost for every booster state, for any token list,
+    and `snap.py` respells terms after decoding. The dictionary is read only here, which is why respelling isn't a
+    Swift pipeline step.
+  - `eval/`: `vocabulary_eval.py` scores the vocabulary on #3's sentences (`sentences.py`), rendered with `say` in
+    three voice sets: dev to tune, held-out to check, fresh for a last check after a retune.
 - **`scripts/`**:
   - `build.sh` assembles the `.app` from `app/Resources/Info.plist`. It adds the helper paths with `plutil` and
     signs the bundle with the `Tidy Parrot Dev` certificate (or `SIGN_IDENTITY`), falling back to ad hoc.
@@ -141,9 +149,10 @@ When stdin closes, the helper exits. The helper writes logs to stderr, which goe
     so it never looks the name up on the Hugging Face Hub. The helper also sets `HF_HUB_OFFLINE=1` before it imports
     `mlx-audio`.
 - **Pinned versions:** `helper/requirements.txt` is pinned. `mlx-audio` installs from a GitHub commit, because
-  Transcribe 2 support isn't on PyPI yet, and `speech.py` relies on its `load()` and `Model.generate()`. Bump that
-  commit and `MODEL_REVISION` in `scripts/setup.sh` together, then run `make integration`. `parakeet-mlx` stays only
-  because `boost_table.py` relies on its booster's state layout.
+  Transcribe 2 support isn't on PyPI yet. `speech.py` relies on its `load()`, and `decoding.py` copies its
+  `Model.generate()` loop and calls private parts of the model. Bump that commit and `MODEL_REVISION` in
+  `scripts/setup.sh` together, then run `make integration`, which checks the copy against `generate()`.
+  `parakeet-mlx` is pinned because `boost_table.py` relies on its booster's state layout.
 - **Comments say why, not what.** Many existing comments record platform facts learned the hard way, for example
   global monitors skipping the app's own events, or password fields hiding key-ups. Keep them.
 
@@ -157,7 +166,7 @@ When stdin closes, the helper exits. The helper writes logs to stderr, which goe
 | New pipeline step (e.g. text post-processing) | A pure function or small protocol called from `DictationController.complete`, with tests in `DictationControllerTests` |
 | Menu items or status text | `StatusMenu` for items (closures wired in `AppDelegate`), `AppStatus.presentation` for text |
 | New helper message | Both protocol files, plus tests on both sides |
-| Vocabulary behaviour (respelling rules) | `snap.py`. Check accuracy against real dictation, not just tests. The boost is off on this branch |
+| Vocabulary behaviour (weight, respelling rules) | `BOOST_WEIGHT` in `decoding.py`, `snap.py`. Tune with `make eval SPLIT=dev WEIGHTS=…`, check with `make eval`, then `make eval SPLIT=fresh` once, and against real dictation |
 | Info.plist key | Static keys go in `app/Resources/Info.plist`. Machine-specific keys go in `scripts/build.sh` via `plutil` |
 
 ## Gotchas
@@ -167,9 +176,9 @@ When stdin closes, the helper exits. The helper writes logs to stderr, which goe
   add it again after each build.
 - `build.sh` writes the helper's absolute paths into the app bundle. Rebuild after moving the folder.
 - Paste uses key code 9, which is V on QWERTY only.
-- MLX streams belong to a thread. The vocabulary builds on its own thread, so it must create no MLX arrays. A
-  future boost has to convert its rows to MLX arrays on the transcribing thread, as `main`'s `decoding.BoostRows`
-  does. Otherwise every clip fails with "There is no Stream(gpu, …) in current thread".
+- MLX streams belong to a thread. The vocabulary builds on its own thread, so it must create no MLX arrays;
+  `decoding.BoostRows` converts rows on the transcribing thread. Otherwise every clip fails with "There is no
+  Stream(gpu, …) in current thread".
 - `mlx-audio` loads every `*.safetensors` file in `helper/model`, so the folder must hold one model's weights.
   `scripts/setup.sh` deletes any other `.safetensors` file there before it downloads. Keep `main` and this branch in
   separate worktrees, each with its own `helper/.venv` and `helper/model`.

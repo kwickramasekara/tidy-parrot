@@ -41,8 +41,9 @@ struct HelperIntegrationTests {
         await #expect(throws: TranscriptionError.notRunning) { try await engine.transcribe(clip) }
     }
 
-    /// First launch seeds the default list; a bad save keeps it and is reported; fixing the file clears the problem.
-    /// Uses a temporary folder, never the real vocabulary.
+    /// First launch seeds the file from the default, which has no terms; a save loads its terms into the boost; a bad
+    /// save keeps them and is reported; fixing the file clears the problem. Uses a temporary folder, never the real
+    /// vocabulary.
     @Test func seedsWatchesAndReportsTheVocabulary() async throws {
         let wav = try #require(ProcessInfo.processInfo.environment["TP_INTEGRATION_WAV"])
         let clip = try Self.loadClip(URL(fileURLWithPath: wav))
@@ -62,19 +63,25 @@ struct HelperIntegrationTests {
             Issue.record("helper didn't start")
             return
         }
-        let defaults = try Self.termCount(Self.repoRoot.appendingPathComponent("helper/default_vocabulary.txt"))
+        let defaults = try Data(contentsOf: Self.repoRoot.appendingPathComponent("helper/default_vocabulary.txt"))
         try await Self.transcribe(clip, with: engine) { latest?.loadedAt != nil }
-        #expect(latest?.terms == defaults)
+        #expect(latest?.terms == 0)
         #expect(latest?.problem == nil)
-        #expect(try Self.termCount(file) == defaults)
+        #expect(try Data(contentsOf: file) == defaults)
+
+        try Data("React\nVue\n".utf8).write(to: file, options: .atomic)
+        try await Self.transcribe(clip, with: engine) { latest?.terms == 2 }
+        #expect(latest?.problem == nil)
+        // The reply that reported the new terms may have been decoded before the swap; this one runs with the boost.
+        _ = try await engine.transcribe(clip)
 
         try Data("React\n---\n".utf8).write(to: file, options: .atomic)
         try await Self.transcribe(clip, with: engine) { latest?.problem != nil }
         #expect(latest?.problem == "line 2 has no letters or digits")
-        #expect(latest?.terms == defaults)
+        #expect(latest?.terms == 2)
 
-        try Data("React\nVue\n".utf8).write(to: file, options: .atomic)
-        try await Self.transcribe(clip, with: engine) { latest?.terms == 2 }
+        try Data("React\nVue\nZod\n".utf8).write(to: file, options: .atomic)
+        try await Self.transcribe(clip, with: engine) { latest?.terms == 3 }
         #expect(latest?.problem == nil)
     }
 
@@ -91,13 +98,6 @@ struct HelperIntegrationTests {
             _ = try await engine.transcribe(clip)
             try await Task.sleep(for: .milliseconds(250))
         }
-    }
-
-    private static func termCount(_ url: URL) throws -> Int {
-        try String(contentsOf: url, encoding: .utf8).split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
-            .count
     }
 
     private static func waitForReadyOrFailure(_ engine: HelperProcessEngine) async -> EngineState {
