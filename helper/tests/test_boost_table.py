@@ -11,9 +11,11 @@ from parakeet_mlx import boost
 from boost_table import BoostTable
 
 TERMS = {term: 6.0 for term in ["React", "React Native", "Next.js", "PostHog", "ast-grep", "Fallow", "i18next", "C#"]}
-# Word starts ("▁…"), word pieces, and every single character, like a real BPE vocabulary.
+# Word starts ("▁…"), word pieces, and every single character, like a real BPE vocabulary. "" is a token that types
+# nothing, as a special token does.
 PIECES = ["▁React", "▁Re", "act", "▁Native", "▁Next", ".", "js", "▁Post", "Hog", "▁post", "hog", "▁ast", "-",
-          "grep", "▁Fall", "ow", "▁fallow", "▁i", "18", "next", "▁the", "▁quick", "ly", "▁C", "#", "▁", "'s", ",", "?"]
+          "grep", "▁Fall", "ow", "▁fallow", "▁i", "18", "next", "▁the", "▁quick", "ly", "▁C", "#", "▁", "'s", ",", "?",
+          ""]
 VOCABULARY = list(dict.fromkeys(PIECES + [f"▁{c}" for c in string.ascii_letters] + list(string.printable.strip())))
 
 
@@ -30,6 +32,7 @@ class BoostTableTests(unittest.TestCase):
         self.assertEqual(len(self.table.rows), self.states)
         for state, row in self.table.rows.items():
             with self.subTest(state=state):
+                self.assertEqual(row.dtype, np.float32)  # float64 would double the table's memory
                 np.testing.assert_allclose(row, np.array(self.stock(state)), rtol=0, atol=1e-5)
 
     def test_build_all_covers_every_state_a_token_sequence_can_reach(self):
