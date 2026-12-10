@@ -42,7 +42,9 @@ GlobalHotkeyMonitor ─press/toggle/cancel──► DictationController ─► M
     mic hears real audio and shows as `AppStatus.starting`; `DictationSettings.readyLimit` fails a start that stays
     silent. After `DictationSettings.idleUnloadDelay` with nothing going on (phase idle, no transcription, engine
     ready), it stops the engine to free the model; the next tap starts it again while the mic records. Only a failed
-    engine refuses a tap. `DictationSettings` holds its tunables. `AppStatus` is the derived status and its menu text. `Diagnostics` is what Option-clicking the menu bar icon shows.
+    engine refuses a tap. `DictationSettings` holds its tunables. `AppStatus` is the derived status and its menu text.
+    `Diagnostics` is what Option-clicking the menu bar icon shows. `SpokenDigits` writes a run of three or more
+    spoken digits as one number before the paste.
   - `Audio/`: `AudioRecording` protocol, `MicrophoneRecorder`, `Resampler`, and `AudioClip` (mono float32 at 16 kHz).
     The recorder builds a fresh `InputUnit`, an input-only AUHAL unit on the default input, per dictation, and does
     all unit work on its own serial queue, in call order, because opening a mic blocks for up to half a second.
@@ -117,8 +119,8 @@ When stdin closes, the helper exits. The helper writes logs to stderr, which goe
 - **Keep protocols small.** Add a method only when a caller needs it. Extend an existing type rather than adding a
   parallel one that does the same job.
 - **Keep logic pure where you can.** `TapToToggleDetector`, `HelperProtocol`, `AppStatus.presentation`,
-  `Diagnostics.lines` and `HelperProcessEngine.Configuration(infoDictionary:)` have no side effects and get
-  table-style tests. Follow that pattern for new logic.
+  `Diagnostics.lines`, `SpokenDigits` and `HelperProcessEngine.Configuration(infoDictionary:)` have no side effects
+  and get table-style tests. Follow that pattern for new logic.
 - **Testing:**
   - Use Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
   - Test failure and refusal paths as well as the happy path.

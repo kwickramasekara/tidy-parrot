@@ -20,6 +20,9 @@ few seconds you don't wait at all.
 Tech terms come out spelled the way you write them ("Datadog", "PostHog", "Next.js", "useEffect") because of a
 vocabulary list. See [Vocabulary](#vocabulary).
 
+Numbers usually come out as digits ("$49.99", "3:30"). Digits read out one at a time can come out as words, so a run
+of three or more is written as one number: "ticket two five one three" pastes as "ticket 2513".
+
 macOS also acts on a plain fn tap (emoji picker, input source or Apple Dictation), and Tidy Parrot can't block that.
 Set System Settings → Keyboard → **Press 🌐 key to** → **Do Nothing**.
 
@@ -146,6 +149,8 @@ helper/.venv/bin/python helper/tidy_parrot_helper.py --file some.wav [--verbatim
 
 - Clean mode removes fillers and most repeats. In testing it dropped "um", "uh" and "I I" but kept
   "we should we should".
+- Only runs of three or more spoken digits become one number. "Two three weeks" and "twenty five" stay as the model
+  wrote them, and counting aloud ("one two three four") becomes "1234".
 - Paste uses key code 9 (V on QWERTY). Other keyboard layouts may need a different code.
 - Recordings stop at 5 minutes and aren't split into chunks. On an M4 Pro a 5-minute clip took about 3.4 s and the
   helper's memory briefly peaked at about 8.7 GB (4.6 GB at 3 minutes), because the encoder attends over the whole

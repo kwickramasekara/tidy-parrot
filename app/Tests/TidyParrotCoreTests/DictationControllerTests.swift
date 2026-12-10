@@ -245,6 +245,16 @@ struct DictationControllerTests {
         #expect(inserter.inserted == ["hello ", "hello "])
     }
 
+    @Test func spokenDigitsArePastedAsANumberAndPastedAgainTheSame() async throws {
+        let controller = makeReadyController()
+        engine.result = .success(Transcript(text: "Ticket two five one three.", milliseconds: 1))
+        try await tapToStart(controller)
+        await controller.finishRecording()?.value
+
+        controller.pasteLastDictation()
+        #expect(inserter.inserted == ["Ticket 2513. ", "Ticket 2513. "])
+    }
+
     @Test func pasteLastDictationSkipsTheFocusCheck() async throws {
         let controller = makeReadyController()
         try await tapToStart(controller)

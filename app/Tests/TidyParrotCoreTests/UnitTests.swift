@@ -743,3 +743,41 @@ struct VocabularyFileTests {
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 }
+
+struct SpokenDigitsTests {
+    @Test(arguments: [
+        ("Can you take ticket two five one three and see?", "Can you take ticket 2513 and see?"),
+        ("Two five one three.", "2513."),
+        ("four oh one seven", "4017"),
+        ("zero zero seven", "007"),
+        ("(two five one three)", "(2513)"),
+        ("PIN is Nine Eight Seven, thanks", "PIN is 987, thanks"),
+        ("one two three and four five six", "123 and 456"),
+    ])
+    func writesRunsOfThreeOrMoreDigitsAsOneNumber(said: String, written: String) {
+        #expect(SpokenDigits.written(said) == written)
+    }
+
+    @Test(arguments: [
+        "",
+        "Ticket 2513 is done.",
+        "It was two three weeks ago.",  // an estimate, not a number
+        "One, two, three, go.",  // punctuation inside: the model heard separate words
+        "Two five, one three.",
+        "Oh one two three",  // "oh" can't start a run, and next to one it's the exclamation
+        "twenty one two three",  // next to another number: one this rule can't read
+        "one two three hundred",
+        "one two three point five",
+        "one two three twenty-five",
+        "one two three thousands",
+        "two five one 3",
+        "1 two three four",
+        "one-two-three",
+        "one two three's",
+        "someone two three",
+        "two  five  one",  // a double space ends a run
+    ])
+    func leavesEverythingElseAsSaid(text: String) {
+        #expect(SpokenDigits.written(text) == text)
+    }
+}

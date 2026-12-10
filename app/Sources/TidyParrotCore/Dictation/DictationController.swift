@@ -356,9 +356,10 @@ final class DictationController {
                     transcript.milliseconds))
             lastTiming = Diagnostics.Timing(audioDuration: clip.duration, milliseconds: transcript.milliseconds)
             onMessage?("")
-            if !transcript.text.isEmpty {
-                lastDictation = transcript.text
-                deps.inserter.insert(transcript.text + settings.trailingText)
+            let text = SpokenDigits.written(transcript.text)
+            if !text.isEmpty {
+                lastDictation = text
+                deps.inserter.insert(text + settings.trailingText)
             }
         case .failure(let error):
             fail("Error: \(error.localizedDescription)")
