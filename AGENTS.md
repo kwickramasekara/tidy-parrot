@@ -4,18 +4,21 @@ Guide for coding agents working on Tidy Parrot. It's a macOS menu-bar app: tap f
 text is pasted into the focused field. Speech-to-text runs locally. The app is Swift (`app/`), and the model runs in a
 Python + MLX helper process (`helper/`). [README.md](README.md) is the user-facing doc.
 
+This is the `transcribe2-nano` branch: the helper runs Cohere Transcribe 2 Nano. `main` runs Fluid Speech Pro, and this
+branch merges `main` in to pick up fixes.
+
 ## Commands
 
 Run everything through `make`; `make help` lists every target.
 
 | Command | What it does |
 |---|---|
-| `make setup` | One time: creates the helper venv and downloads the pinned model (~806 MB) |
+| `make setup` | One time: creates the helper venv and downloads the pinned model (~570 MB) |
 | `make build` / `make run` | Builds `build/TidyParrot.app` / also quits the running copy and opens the new one. Add `VERBATIM=1` to keep fillers |
 | `make icon` | Regenerates the committed `app/Resources/AppIcon.icns` from `AppIcon.png`. Run it after changing the artwork |
-| `make test` | Swift unit tests plus Python tests (protocol, vocabulary, boost table). Fast, and needs no model |
+| `make test` | Swift unit tests plus Python tests (protocol, vocabulary, boost table, speech). Fast, and needs no model |
 | `make lint` / `make format` | swift-format with `.swift-format`. Lint is `--strict` |
-| `make integration WAV=clip.wav` | Swift engine against the real helper and model, and the copied greedy decoder against the stock one |
+| `make integration WAV=clip.wav` | Swift engine against the real helper and model, and `speech.py` against the model on clips made with `say` |
 | `make smoke WAV=clip.wav` | Python helper alone, over its stdin protocol |
 
 Before you finish a change, run `make lint test`. If you touched the helper, the protocol or the engine, also run
@@ -71,13 +74,17 @@ GlobalHotkeyMonitor ─press/toggle/cancel──► DictationController ─► M
     `--vocabulary` and opens it from the menu; it never parses the file.
 - **`helper/`**:
   - `tidy_parrot_helper.py` loads the model once and serves clips.
+  - `speech.py` is the only module that knows the model: Cohere Transcribe 2 Nano, loaded from `helper/model` with
+    `mlx-audio`. Every clip is transcribed in English (`LANGUAGE`), with `transcript_mode` "clean", or "verbatim"
+    under `--verbatim`. Clips under 0.5 s come back empty, because Nano writes "Thank you." on short near-silence.
+    Importing it has no side effects, so `test_speech.py` drives it with a fake model.
   - `wire_protocol.py` holds the framing and serve loop, with no MLX, so it's testable.
   - Vocabulary: `vocabulary.py` parses the file, seeds it from `default_vocabulary.txt` on first launch (when its
     folder doesn't exist yet), watches the folder with `watchfiles`, and swaps in each new build atomically. It has no
-    MLX; the build is injected. `boost_table.py` precomputes the boost for every booster state, `decoding.py` is
-    parakeet-mlx's greedy loop with the boost added, and `snap.py` respells terms after decoding. The dictionary is
-    read only here, which is why respelling isn't a Swift pipeline step.
-  - `vendor/fluid_speech_mlx.py` is the upstream loader. **Unmodified; don't edit.**
+    MLX; the build is injected, and on this branch it is `snap.build`. `snap.py` respells terms after decoding. The
+    dictionary is read only here, which is why respelling isn't a Swift pipeline step. The boost is off: it was built
+    for Parakeet's TDT decoder, and `main` still has it. `boost_table.py` and its test stay for a boost on Nano's
+    decoder.
 - **`scripts/`**:
   - `build.sh` assembles the `.app` from `app/Resources/Info.plist`. It adds the helper paths with `plutil` and
     signs the bundle with the `Tidy Parrot Dev` certificate (or `SIGN_IDENTITY`), falling back to ad hoc.
@@ -130,10 +137,13 @@ When stdin closes, the helper exits. The helper writes logs to stderr, which goe
 - **Privacy:**
   - Never log or persist transcribed text; log timings and states only. The same goes for vocabulary terms: log
     counts, and report a bad line by its number.
-  - Nothing goes over the network at runtime, and the model loads from `helper/model`.
-- **Pinned versions:** `helper/requirements.txt` is pinned because the vendored loader patches `parakeet-mlx`
-  internals, `decoding.py` copies its greedy loop and `boost_table.py` relies on its booster's state layout. If you
-  bump the model revision in `scripts/setup.sh`, re-vendor the loader from the same revision.
+  - Nothing goes over the network at runtime. The model loads from `helper/model`, passed to `mlx-audio` as a `Path`
+    so it never looks the name up on the Hugging Face Hub. The helper also sets `HF_HUB_OFFLINE=1` before it imports
+    `mlx-audio`.
+- **Pinned versions:** `helper/requirements.txt` is pinned. `mlx-audio` installs from a GitHub commit, because
+  Transcribe 2 support isn't on PyPI yet, and `speech.py` relies on its `load()` and `Model.generate()`. Bump that
+  commit and `MODEL_REVISION` in `scripts/setup.sh` together, then run `make integration`. `parakeet-mlx` stays only
+  because `boost_table.py` relies on its booster's state layout.
 - **Comments say why, not what.** Many existing comments record platform facts learned the hard way, for example
   global monitors skipping the app's own events, or password fields hiding key-ups. Keep them.
 
@@ -147,7 +157,7 @@ When stdin closes, the helper exits. The helper writes logs to stderr, which goe
 | New pipeline step (e.g. text post-processing) | A pure function or small protocol called from `DictationController.complete`, with tests in `DictationControllerTests` |
 | Menu items or status text | `StatusMenu` for items (closures wired in `AppDelegate`), `AppStatus.presentation` for text |
 | New helper message | Both protocol files, plus tests on both sides |
-| Vocabulary behaviour (weight, respelling rules) | `BOOST_WEIGHT` in `tidy_parrot_helper.py`, `snap.py`. Check accuracy against real dictation, not just tests |
+| Vocabulary behaviour (respelling rules) | `snap.py`. Check accuracy against real dictation, not just tests. The boost is off on this branch |
 | Info.plist key | Static keys go in `app/Resources/Info.plist`. Machine-specific keys go in `scripts/build.sh` via `plutil` |
 
 ## Gotchas
@@ -157,9 +167,12 @@ When stdin closes, the helper exits. The helper writes logs to stderr, which goe
   add it again after each build.
 - `build.sh` writes the helper's absolute paths into the app bundle. Rebuild after moving the folder.
 - Paste uses key code 9, which is V on QWERTY only.
-- MLX streams belong to a thread. The vocabulary builds on its own thread, so it must create no MLX arrays;
-  `decoding.BoostRows` converts rows on the transcribing thread. Otherwise every clip fails with "There is no
-  Stream(gpu, …) in current thread".
+- MLX streams belong to a thread. The vocabulary builds on its own thread, so it must create no MLX arrays. A
+  future boost has to convert its rows to MLX arrays on the transcribing thread, as `main`'s `decoding.BoostRows`
+  does. Otherwise every clip fails with "There is no Stream(gpu, …) in current thread".
+- `mlx-audio` loads every `*.safetensors` file in `helper/model`, so the folder must hold one model's weights.
+  `scripts/setup.sh` deletes any other `.safetensors` file there before it downloads. Keep `main` and this branch in
+  separate worktrees, each with its own `helper/.venv` and `helper/model`.
 - `watchfiles` prints debug output to the real stdout, which is the protocol channel, so `debug=False` stays explicit.
 - NSEvent monitors only observe, so fn and Esc still reach macOS and the focused app. A plain fn tap also triggers
   System Settings → Keyboard → "Press 🌐 key to" unless that's set to "Do Nothing".

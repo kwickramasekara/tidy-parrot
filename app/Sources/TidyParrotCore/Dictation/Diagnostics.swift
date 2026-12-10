@@ -17,7 +17,9 @@ struct Diagnostics: Equatable, Sendable {
     var isAccessibilityTrusted: Bool
 
     var lines: [String] {
-        var lines: [String] = []
+        // Fixed, not reported by the helper: it tells this build from main's, which runs Fluid Speech Pro and shows no
+        // model line.
+        var lines = ["Model: Cohere Transcribe 2 Nano (8-bit)"]
         switch engine {
         case .loading:
             lines.append("Helper: loading model…")

@@ -11,8 +11,8 @@ struct DictationSettings: Sendable {
     /// Fails a start whose mic sends no real audio in this long: a muted mic, or AirPods another device holds. AirPods
     /// need about 1.1 s to start hearing.
     var readyLimit: Duration = .seconds(3)
-    /// Stops the helper after this long with no dictation, to free the model's memory (1–1.6 GB). The next tap loads it
-    /// again while it records, which takes about a second.
+    /// Stops the helper after this long with no dictation, to free the model's memory (about 570 MB). The next tap
+    /// loads it again while it records, which takes under a second.
     var idleUnloadDelay: Duration = .seconds(30 * 60)
     /// Appended to each dictation so consecutive ones don't run together ("Friday.Please").
     var trailingText = " "

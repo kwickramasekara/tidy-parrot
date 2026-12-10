@@ -1,4 +1,4 @@
-# Python helper: local venv and the ~800 MB model from make setup
+# Python helper: local venv and the ~570 MB model from make setup
 helper/.venv/
 helper/model/
 __pycache__/

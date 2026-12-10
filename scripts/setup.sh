@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# One-time setup: Python venv for the helper, plus the model files (~806 MB) in helper/model.
+# One-time setup: Python venv for the helper, plus the model files (~570 MB) in helper/model.
 set -euo pipefail
 cd "$(dirname "$0")/../helper"
 
-# The revision vendor/fluid_speech_mlx.py was taken from; bump both together.
-MODEL_REVISION=aeb1d4e43487586b15d86c0a1dd4511e1cf6b7a0
+# The revision speech.py was checked against with the mlx-audio commit in requirements.txt; bump both together.
+MODEL_REVISION=a672c2ff33b580749bd81473b4526a1a0b021e9f
 
-# The pinned packages need 3.10+, and macOS's own /usr/bin/python3 is 3.9, which pip rejects with a confusing error.
+# mlx-audio needs 3.11+, and macOS's own /usr/bin/python3 is 3.9, which pip rejects with a confusing error.
 PYTHON="${PYTHON:-python3}"
 require_python() {
   local python=$1 label=$2 fix=$3
-  if ! "$python" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
-    echo "$label is $("$python" --version 2>/dev/null || echo "missing"); Tidy Parrot needs Python 3.10 or later." >&2
+  if ! "$python" -c 'import sys; sys.exit(sys.version_info < (3, 11))' 2>/dev/null; then
+    echo "$label is $("$python" --version 2>/dev/null || echo "missing"); Tidy Parrot needs Python 3.11 or later." >&2
     echo "$fix" >&2
     exit 1
   fi
@@ -25,8 +25,12 @@ require_python .venv/bin/python "helper/.venv" "Remove it with: rm -rf helper/.v
 .venv/bin/pip install --quiet --upgrade pip
 .venv/bin/pip install --quiet -r requirements.txt
 
-HF_HUB_DISABLE_TELEMETRY=1 .venv/bin/hf download FluidVoice-Labs/fluid-speech-pro-mlx \
-  config.json model.8bit.safetensors clean-mode.safetensors \
+# mlx-audio loads every *.safetensors in the folder, so other weights left here (an earlier model's) would be mixed in.
+if [ -d model ]; then
+  find model -maxdepth 1 -name '*.safetensors' ! -name model.safetensors -delete
+fi
+HF_HUB_DISABLE_TELEMETRY=1 .venv/bin/hf download mlx-community/cohere-transcribe-2.0-nano-8bit \
+  config.json model.safetensors tokenizer.json processor_config.json \
   --revision "$MODEL_REVISION" --local-dir model
 
 echo "Helper ready. Next: make build"

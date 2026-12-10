@@ -9,9 +9,9 @@ import sys
 import time
 from pathlib import Path
 
-import mlx.core as mx
 import numpy as np
-from parakeet_mlx.audio import load_audio
+
+from speech import load_clip
 
 HERE = Path(__file__).resolve().parent
 
@@ -32,7 +32,7 @@ def main():
     )
     print("ready:", proc.stdout.readline().decode().strip())
 
-    clips = [np.array(load_audio(Path(p), 16_000, mx.float32)) for p in sys.argv[1:]]
+    clips = [load_clip(Path(p)) for p in sys.argv[1:]]
     for round_ in range(2):
         for path, samples in zip(sys.argv[1:], clips):
             print(f"round {round_ + 1}  {Path(path).name}  {len(samples) / 16_000:.1f}s:", send(proc, samples))

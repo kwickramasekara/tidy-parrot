@@ -241,6 +241,7 @@ struct DiagnosticsTests {
             isMicrophoneAuthorized: true, isAccessibilityTrusted: true)
         #expect(
             diagnostics.lines == [
+                "Model: Cohere Transcribe 2 Nano (8-bit)",
                 "Helper: ready",
                 "Model load: 2140 ms",
                 "Last dictation: 1.3s of audio in 76 ms",
@@ -257,11 +258,14 @@ struct DiagnosticsTests {
             ["Vocabulary: loading…", "Vocabulary file not applied: line 3 has no letters or digits"]
         ),
     ])
-    func vocabularyLinesSitBeforePermissions(vocabulary: VocabularyStatus, expected: [String]) {
-        let diagnostics = Diagnostics(
+    func vocabularyLinesSitBeforePermissions(vocabulary: VocabularyStatus, expected: [String]) throws {
+        let lines = Diagnostics(
             engine: .ready(cleanMode: true, loadMilliseconds: 1), lastTiming: nil, vocabulary: vocabulary,
-            isMicrophoneAuthorized: true, isAccessibilityTrusted: true)
-        #expect(Array(diagnostics.lines.dropFirst(3).dropLast(2)) == expected)
+            isMicrophoneAuthorized: true, isAccessibilityTrusted: true
+        ).lines
+        let lastDictation = try #require(lines.firstIndex { $0.hasPrefix("Last dictation:") })
+        let microphone = try #require(lines.firstIndex { $0.hasPrefix("Microphone:") })
+        #expect(Array(lines[(lastDictation + 1)..<microphone]) == expected)
     }
 
     @Test func loadedVocabularyShowsCountAndTime() {
@@ -286,6 +290,7 @@ struct DiagnosticsTests {
             engine: engine, lastTiming: nil, isMicrophoneAuthorized: false, isAccessibilityTrusted: false)
         #expect(
             diagnostics.lines == [
+                "Model: Cohere Transcribe 2 Nano (8-bit)",
                 helperLine,
                 "Last dictation: none yet",
                 "Microphone: not allowed",

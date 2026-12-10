@@ -8,7 +8,7 @@ APP := build/TidyParrot.app
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-12s %s\n", $$1, $$2}'
 
-setup: ## One-time: helper venv + pinned model download (~806 MB)
+setup: ## One-time: helper venv + pinned model download (~570 MB)
 	scripts/setup.sh
 
 build: ## Build build/TidyParrot.app; VERBATIM=1 keeps fillers (clean mode off)

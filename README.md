@@ -13,8 +13,8 @@ recording doesn't start. Apps that don't say what has focus, such as Slack or VS
 dictation went nowhere, click into the field and choose **Paste Last Dictation** from the menu. The last dictation
 is kept in memory only, until you quit.
 
-After 30 minutes without a dictation, the model is unloaded to free its memory (1–1.6 GB), and the menu says so. The
-next tap records straight away while the model loads again, which takes about a second, so after a dictation of a
+After 30 minutes without a dictation, the model is unloaded to free its memory (about 570 MB), and the menu says so.
+The next tap records straight away while the model loads again, which takes under a second, so after a dictation of a
 few seconds you don't wait at all.
 
 Tech terms come out spelled the way you write them ("Datadog", "PostHog", "Next.js", "useEffect") because of a
@@ -27,22 +27,29 @@ macOS also acts on a plain fn tap (emoji picker, input source or Apple Dictation
 Set System Settings → Keyboard → **Press 🌐 key to** → **Do Nothing**.
 
 A small menu-bar app in Swift, plus a Python helper that runs
-[Fluid Speech Pro (MLX)](https://huggingface.co/FluidVoice-Labs/fluid-speech-pro-mlx) with clean mode on.
+[Cohere Transcribe 2 Nano (MLX, 8-bit)](https://huggingface.co/mlx-community/cohere-transcribe-2.0-nano-8bit) with
+clean mode on, in English. This is the `transcribe2-nano` branch. `main` runs Fluid Speech Pro.
 
 ## Setup
 
-Requires an Apple Silicon Mac on macOS 15 or later, Xcode, and Python 3.10 or later. The `python3` that comes with
+Requires an Apple Silicon Mac on macOS 15 or later, Xcode, and Python 3.11 or later. The `python3` that comes with
 macOS is 3.9, so install a newer one from [python.org](https://www.python.org/downloads/macos/) or Homebrew. Setup
 uses `python3` from your PATH; to use a different Python, run `PYTHON=/path/to/python3.12 make setup`.
 
 ```bash
-make setup          # Python venv + pinned model download (~806 MB, into helper/model)
+make setup          # Python venv + pinned model download (~570 MB, into helper/model)
 make run            # builds and opens build/TidyParrot.app (make run VERBATIM=1 keeps fillers)
 ```
 
-`make help` lists everything else (tests, lint, format). The model is pinned to the revision
-`helper/vendor/fluid_speech_mlx.py` was taken from, and loaded from `helper/model` with no network access at runtime.
-To update, bump `MODEL_REVISION` in `scripts/setup.sh` and re-download the loader from the same revision.
+`make help` lists everything else (tests, lint, format). The model is pinned to a revision checked against the
+`mlx-audio` commit in `helper/requirements.txt`, and loaded from `helper/model` with no network access at runtime.
+To update, bump `MODEL_REVISION` in `scripts/setup.sh` and the `mlx-audio` commit together, then run
+`make integration`.
+
+To run this branch next to `main`, give it its own worktree, for example
+`git worktree add ../tidy-parrot-nano transcribe2-nano`, and run `make setup` there. Each checkout has its own
+`helper/.venv` and `helper/model`. Don't switch one checkout between the branches: the other model's packages and
+weights stay behind. Both apps read the same vocabulary file, and `make run` quits whichever one is running.
 
 The build writes the helper's absolute paths into the app, so rebuild after moving this folder.
 
@@ -76,7 +83,8 @@ within a few seconds, with no restart.
 
 The list is used in two ways:
 
-- **Boost:** while decoding, the model is nudged towards your terms when what it hears is close.
+- **Boost:** off with this model. On `main`, the decoder is nudged towards your terms when what it hears is close.
+  That boost was built for Fluid Speech Pro's decoder, and Nano doesn't have one yet.
 - **Respelling:** after decoding, words that spell a term once spaces, case and punctuation are ignored are joined
   and recased: "data dog" → "Datadog", "next JS" → "Next.js", "use effect" → "useEffect". Terms that are
   also everyday words ("React", "Fallow", "Cypress") are skipped here, so "we need to react quickly" stays as said.
@@ -91,10 +99,10 @@ vocabulary off. To get the default list back, quit, delete the `TidyParrot` fold
 Option-click the icon to see how many terms are loaded and when. The ⚠️ and these details update with your next
 dictation, not the moment you save: the helper reports them alongside each transcript.
 
-Measured with synthetic voices on held-out sentences, with an earlier 154-term list: exactly right terms went from 43% to
-76%, with no false hits on 30 trap sentences, and no added latency once the list is loaded. Expect lower numbers with
-a real voice and mic. The list builds in about a second after the model loads, including after an idle unload;
-dictation works without it meanwhile, so a dictation shorter than about 1.5 s right after a reload may miss it.
+Measured with Fluid Speech Pro, synthetic voices and an earlier 154-term list, on held-out sentences: exactly right
+terms went from 43% to 66% with respelling alone, and to 76% with the boost as well, with no false hits on 30 trap
+sentences. Expect lower numbers with a real voice and mic. Nano hasn't been measured. The 75-term default list builds
+in about 30 ms after the model loads, including after an idle unload.
 
 ## How it works
 
@@ -114,27 +122,31 @@ fn tap  ─► resample to 16 kHz mono ─► helper over stdin ─► text over
   for three buffers of real audio in a row, because AirPods send silence for about a second while their call link
   comes up. Esc discards the recording, and the focused app still gets the Esc. Recordings stop after 5 minutes in
   case the stopping tap is missed, since password fields hide key events from other apps.
-- `helper/`: `tidy_parrot_helper.py` loads the 8-bit model with clean mode once and warms it up, then answers one
-  clip at a time over the protocol in `wire_protocol.py`. If the app quits or crashes, the helper's stdin closes and
-  it exits. The app also stops it after 30 minutes idle and starts it again on the next tap; the clip from that tap
-  waits until the model is ready. `vendor/fluid_speech_mlx.py` is FluidVoice's loader from the model repo, unmodified. `vocabulary.py`
-  reads and watches the vocabulary file, `boost_table.py` turns it into a per-token bonus table, `decoding.py` is the
-  greedy decoder that applies it, and `snap.py` respells the result.
+- `helper/`: `tidy_parrot_helper.py` loads the model once and warms it up, then answers one clip at a time over the
+  protocol in `wire_protocol.py`. If the app quits or crashes, the helper's stdin closes and it exits. The app also
+  stops it after 30 minutes idle and starts it again on the next tap; the clip from that tap waits until the model is
+  ready. `speech.py` is the only code that knows the model: it loads Nano with `mlx-audio` and transcribes each clip
+  in English, in clean or verbatim mode. `vocabulary.py` reads and watches the vocabulary file, and `snap.py` respells
+  the result. `boost_table.py` stays for the vocabulary boost, which is off with this model.
 
 See [AGENTS.md](AGENTS.md) for the full architecture, conventions and where to add features.
 
 Menu bar icon: a parrot, with ⚠️ beside it when something needs attention (open the menu to see what). The parrot
 is the Fluent UI Emoji parrot by Microsoft, under the MIT license in `app/Resources/MenuBarIcon-LICENSE.txt`.
-Option-click the icon for diagnostics: helper state, model load time, the last dictation's timing and both permissions.
+Option-click the icon for diagnostics: the model, helper state, model load time, the last dictation's timing and both
+permissions.
 Logs: `~/Library/Logs/TidyParrot.log` (timings only, never the text), or **Open Log** in the menu.
 
 ## Measured on an M4 Pro
 
 | | |
 |---|---|
-| Model load and warm-up | ~0.25–0.6 s (about 4 s the very first time, from a cold disk) |
-| 4 s clip | 53–65 ms |
-| 7 s clip | 76–123 ms |
+| Model load and warm-up | ~0.13–0.18 s (a first load from a cold disk isn't measured) |
+| Model in memory | ~570 MB |
+| 2.4 s clip | 30 ms |
+| 6 s clip | 51 ms |
+| 48 s clip | ~290 ms |
+| 5-minute clip | ~1.9 s, with MLX memory peaking at ~760 MB |
 
 ## Testing
 
@@ -147,18 +159,22 @@ helper/.venv/bin/python helper/tidy_parrot_helper.py --file some.wav [--verbatim
 
 ## Known limits
 
-- Clean mode removes fillers and most repeats. In testing it dropped "um", "uh" and "I I" but kept
-  "we should we should".
+- Clean mode removes fillers and most repeats. In testing with synthetic voices it dropped "um", "uh" and "I I" but
+  kept "we should we should". Where it drops a filler it can leave the filler's comma: "We should, uh, move"
+  becomes "We should, move". On a clip of 16 near-identical sentences it also dropped one whole sentence as a repeat.
+- English only. `LANGUAGE` in `helper/speech.py` sets it.
+- A dictation shorter than 0.5 s pastes nothing. On a fraction of a second of near-silence, such as a quick second
+  tap, Nano sometimes writes "Thank you.", so `helper/speech.py` doesn't send it such short clips.
 - Only runs of three or more spoken digits become one number. "Two three weeks" and "twenty five" stay as the model
   wrote them, and counting aloud ("one two three four") becomes "1234".
 - Paste uses key code 9 (V on QWERTY). Other keyboard layouts may need a different code.
-- Recordings stop at 5 minutes and aren't split into chunks. On an M4 Pro a 5-minute clip took about 3.4 s and the
-  helper's memory briefly peaked at about 8.7 GB (4.6 GB at 3 minutes), because the encoder attends over the whole
-  clip at once.
-- `parakeet-mlx` is pinned, because the vendored loader patches its internals, `decoding.py` copies its greedy loop,
-  and `boost_table.py` relies on its booster's internal state.
+- Recordings stop at 5 minutes. `mlx-audio` splits a clip longer than 35 s at its quietest moment near each 35 s
+  mark and transcribes the parts one after another.
+- `mlx-audio` installs from a GitHub commit, because Transcribe 2 support isn't on PyPI yet. `parakeet-mlx` stays
+  pinned only for `boost_table.py`, which relies on its booster's internal state.
 - The vocabulary is tested with about 150 terms. Much longer lists build more slowly and haven't been measured.
 
 ## Credits
 
-Fluid Speech Pro by FluidVoice, CC BY 4.0. Built on NVIDIA Parakeet TDT 0.6B v3 and Moondream Parakeet Ultra.
+Cohere Transcribe 2 Nano by Cohere, Apache 2.0, in the MLX conversion by mlx-community. It runs on
+[mlx-audio](https://github.com/Blaizzy/mlx-audio), MIT.
